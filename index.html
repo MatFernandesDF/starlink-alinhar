@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alinhar antena</title>
+<style>
+/* VOICE: ferramenta de campo, direta. IDEA: bússola de topógrafo.
+   PICTURE: mostrador grande com a seta do alvo. COLOUR: céu noturno, verde quando alinhado.
+   TYPE: Inter. LAYOUT: coluna única, mostrador no topo, ajustes embaixo. */
+:root{--bg:#0d1520;--ink:#eef3f8;--dim:#8aa0b6;--ok:#2fd38a;--bad:#ff8a3d;--ring:#24364a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;padding:16px;max-width:520px;margin-inline:auto}
+h1{font-size:24px;margin:4px 0 12px}
+.dial{position:relative;width:min(88vw,380px);aspect-ratio:1;margin:0 auto}
+svg{width:100%;height:100%}
+.big{text-align:center;font-size:44px;font-weight:700;margin:8px 0 0}
+.msg{text-align:center;font-size:18px;min-height:1.6em}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.card{background:#132233;border-radius:12px;padding:12px}
+.card b{display:block;font-size:26px}.card small{color:var(--dim)}
+label{display:block;margin:12px 0 4px;color:var(--dim)}
+input{width:100%;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--ring);background:#0a111a;color:var(--ink)}
+button{width:100%;font-size:18px;padding:14px;border:0;border-radius:12px;background:var(--ok);color:#06251a;font-weight:700;margin-top:8px}
+p.note{color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<h1>Alinhar antena</h1>
+<button id="go">Ativar sensores</button>
+<div class="dial"><svg viewBox="-110 -110 220 220" id="sv"></svg></div>
+<div class="big" id="big">--</div>
+<div class="msg" id="msg">Toque em "Ativar sensores" e encoste o celular na face da antena.</div>
+<div class="row">
+  <div class="card"><small>Direção (azimute)</small><b id="az">--</b><small id="azT"></small></div>
+  <div class="card"><small>Inclinação</small><b id="tl">--</b><small id="tlT"></small></div>
+</div>
+<label for="tAz">Direção alvo (° em relação ao norte verdadeiro)</label>
+<input id="tAz" type="number" inputmode="decimal" value="180">
+<label for="tTl">Inclinação alvo (° em relação à horizontal)</label>
+<input id="tTl" type="number" inputmode="decimal" value="20">
+<label for="dec">Declinação magnética (°, Brasília ≈ -21)</label>
+<input id="dec" type="number" inputmode="decimal" value="-21">
+<p class="note">Use a direção e a inclinação que o app Starlink indicar (no Brasil, em geral voltada para o sul). Deite o celular com a tela para cima sobre a face da antena, com o topo do celular apontando para a borda mais alta. Longe de metal e de fios, a bússola erra menos. Tolerância: ±5° na direção e ±2° na inclinação.</p>
+<script>
+{
+const $=id=>document.getElementById(id);
+const keys=['tAz','tTl','dec'];
+for(const k of keys){try{const v=localStorage.getItem('al_'+k);if(v!==null)$(k).value=v}catch(e){}
+  $(k).addEventListener('input',()=>{try{localStorage.setItem('al_'+k,$(k).value)}catch(e){}})}
+const n=v=>parseFloat($(v).value)||0;
+const norm=a=>((a%360)+360)%360;
+const diff=(a,b)=>{let d=norm(a-b);return d>180?d-360:d};
+function draw(heading,dAz){
+  let t='<circle r="100" fill="none" stroke="#24364a" stroke-width="6"/>';
+  for(let i=0;i<360;i+=30){const r=i*Math.PI/180-(heading*Math.PI/180);
+    const x=Math.sin(r)*88,y=-Math.cos(r)*88;
+    t+=`<text x="${x}" y="${y+5}" fill="#8aa0b6" font-size="13" text-anchor="middle">${['N','30','60','L','120','150','S','210','240','O','300','330'][i/30]}</text>`}
+  const ok=Math.abs(dAz)<=5;const r=dAz*Math.PI/180;
+  t+=`<line x1="0" y1="0" x2="${Math.sin(r)*70}" y2="${-Math.cos(r)*70}" stroke="${ok?'#2fd38a':'#ff8a3d'}" stroke-width="10" stroke-linecap="round"/>`;
+  t+='<polygon points="0,-104 -8,-90 8,-90" fill="#eef3f8"/><circle r="8" fill="#eef3f8"/>';
+  $('sv').innerHTML=t;
+}
+draw(0,0);
+let temAbs=false;
+function onOri(e){
+  if(e.type==='deviceorientationabsolute')temAbs=true;else if(temAbs)return;
+  let hm=e.webkitCompassHeading!=null?e.webkitCompassHeading:(e.absolute||e.alpha!=null?norm(360-(e.alpha||0)):null);
+  if(hm==null)return;
+  const head=norm(hm+n('dec'));
+  const tilt=Math.min(90,Math.hypot(e.beta||0,e.gamma||0));
+  const dAz=diff(n('tAz'),head),dT=n('tTl')-tilt;
+  $('az').textContent=head.toFixed(0)+'°';$('tl').textContent=tilt.toFixed(1)+'°';
+  $('azT').textContent='alvo '+norm(n('tAz')).toFixed(0)+'°';$('tlT').textContent='alvo '+n('tTl')+'°';
+  const okA=Math.abs(dAz)<=5,okT=Math.abs(dT)<=2;
+  $('big').textContent=okA&&okT?'Alinhada':(Math.abs(dAz)>5?(dAz>0?'Gire → ':'← Gire ')+Math.abs(dAz).toFixed(0)+'°':(dT>0?'Incline +':'Incline −')+Math.abs(dT).toFixed(1)+'°');
+  $('big').className='big '+(okA&&okT?'ok':'bad');
+  $('msg').textContent=okA&&okT?'Trave a antena nesta posição.':(okA?'Direção certa, ajuste a inclinação.':'Ajuste a direção primeiro.');
+  draw(head,dAz);
+}
+$('go').addEventListener('click',async()=>{
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){
+      if(await DeviceOrientationEvent.requestPermission()!=='granted')throw 0}
+    window.addEventListener('deviceorientationabsolute',onOri);
+    window.addEventListener('deviceorientation',onOri);
+    $('go').textContent='Sensores ativos';$('msg').textContent='Lendo sensores…';
+  }catch(e){$('msg').textContent='Sem acesso aos sensores. Abra pelo endereço https no navegador do celular.'}
+});
+}
+</script>
+</body>
+</html>
